@@ -676,6 +676,43 @@ for (const p of ['weekly', 'monthly', 'fan', 'impact']) {
   ok('图表高度在宽屏封顶（' + p + '）', /height:\s*min\(\s*\d+rpx\s*,\s*\d+px\s*\)/.test(css));
 }
 
+// ═══════════════════════════════════════════ I. 解读页
+
+section('I. 解读页（读厄尔尼诺）');
+
+const readingWxml = readFileSync(join(mp, 'pages/reading/reading.wxml'), 'utf8');
+const readingJs = readFileSync(join(mp, 'pages/reading/reading.js'), 'utf8');
+const rdIdxWxml = readFileSync(join(mp, 'pages/index/index.wxml'), 'utf8');
+const rdIdxJs = readFileSync(join(mp, 'pages/index/index.js'), 'utf8');
+
+ok('概览页有「读厄尔尼诺」入口',
+  /bindtap="goReading"/.test(rdIdxWxml) && /goReading\s*:/.test(rdIdxJs));
+
+ok('解读页只读内置数据（不发网络请求）',
+  /data\/meta\.js/.test(readingJs) && !/wx\.(request|downloadFile|getImageInfo)\s*\(/.test(readingJs));
+
+// 强度分级必须用 RONI 判：ONI 是 1971–2000 基准且含全球增暖趋势，
+// 拿它去套 CPC 的 0.5/1.0/1.5/2.0 分级线会把「强」说成「接近很强」。
+ok('强度档位按 RONI 判定（不拿 ONI 套分级线）',
+  /tierOf\(\s*roni\.v\s*\)/.test(readingJs) && !/tierOf\(\s*oni\.v\s*\)/.test(readingJs));
+
+ok('解读页文案里的数字由数据拼出（不硬编码）',
+  /F\.fmt\(L\.r34\)/.test(readingJs) && /F\.fmt\(roni\.v, 2\)/.test(readingJs));
+
+// 复制是「点一下写入」，但长按选中必须保留作兜底
+ok('延伸阅读的内容可长按选中（复制失败时的兜底）',
+  /class="ext-v"[^>]*user-select="\{\{true\}\}"/.test(readingWxml));
+
+// 剪贴板：允许「写入」（setClipboardData —— 官方文档无隐私协议要求），
+// 禁止「读取」（会读用户剪贴板里的东西，审核风险高）。只认带 wx. 前缀的真实调用，
+// 不看注释里提到的名字。
+const clipRead = walk(mp).filter((f) => f.endsWith('.js') && /wx\.getClipboardData\s*\(/.test(readFileSync(f, 'utf8')));
+ok('没有任何文件读取剪贴板（只写不读）', clipRead.length === 0, clipRead.join(', '));
+
+// 写入失败（老基础库 / 被策略挡）必须有兜底提示，否则用户点了没反应
+ok('点击复制失败时有长按兜底提示',
+  /setClipboardData\s*\(/.test(readingJs) && /fail:\s*function/.test(readingJs) && /长按/.test(readingJs));
+
 // ═══════════════════════════════════════════ 汇总
 
 console.log('\n' + '─'.repeat(56));

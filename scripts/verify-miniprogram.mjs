@@ -132,7 +132,7 @@ function makeCtxStub() {
     arcTo() {}, rect() {},
     fillRect() { calls.fillRect++; },
     stroke() { calls.stroke++; }, fill() { calls.fill++; },
-    fillText(t, x, y) { calls.fillText++; texts.push([String(t), x, y]); },
+    fillText(t, x, y) { calls.fillText++; texts.push([String(t), x, y, this.font]); },
     measureText(t) { return { width: String(t).length * 6 }; },
     setLineDash() {}, save() {}, restore() {},
     set font(v) { this._font = v; }, get font() { return this._font || '10px sans-serif'; },
@@ -684,6 +684,8 @@ const readingWxml = readFileSync(join(mp, 'pages/reading/reading.wxml'), 'utf8')
 const readingJs = readFileSync(join(mp, 'pages/reading/reading.js'), 'utf8');
 const rdIdxWxml = readFileSync(join(mp, 'pages/index/index.wxml'), 'utf8');
 const rdIdxJs = readFileSync(join(mp, 'pages/index/index.js'), 'utf8');
+// 断言「有没有把数字写死」时只看代码、不看注释：注释里举例子（2014-10 之类）是应该的
+const rdIdxCode = rdIdxJs.replace(/^\s*\/\/.*$/gm, '');
 
 ok('概览页有「读厄尔尼诺」入口',
   /bindtap="goReading"/.test(rdIdxWxml) && /goReading\s*:/.test(rdIdxJs));
@@ -713,6 +715,179 @@ ok('没有任何文件读取剪贴板（只写不读）', clipRead.length === 0,
 ok('点击复制失败时有长按兜底提示',
   /setClipboardData\s*\(/.test(readingJs) && /fail:\s*function/.test(readingJs) && /长按/.test(readingJs));
 
+// ═══════════════════════════════════════════ J. ENSO 事件 / 超强事件对齐
+
+section('J. ENSO 事件（1982–现在）与超强事件同月对齐');
+
+const eventsData = (await import(mpUrl + 'data/events.js')).default;
+const evchart = (await import(mpUrl + 'utils/evchart.js')).default;
+const { buildEventsData } = await import('./enso-events.mjs');
+
+ok('events.js 由生成器产出且可用', !!(eventsData && eventsData.available === true),
+  eventsData && eventsData.reason);
+
+const esum = eventsData.summary || {};
+ok('事件总数 28 次（厄 14 / 拉 14，与网页工作台一致）',
+  esum.total === 28 && esum.elCount === 14 && esum.laCount === 14,
+  esum.total + '/' + esum.elCount + '/' + esum.laCount);
+
+const evs = eventsData.events || [];
+ok('每个事件都 ≥5 个月（判据下限）', evs.every((e) => e.months >= 5),
+  evs.filter((e) => e.months < 5).map((e) => e.label).join(','));
+ok('进行中的事件最多一个且落在数据末',
+  evs.filter((e) => e.ongoing).length <= 1 &&
+  (!esum.current || esum.current.label === evs[evs.length - 1].label));
+ok('2026 超强事件仍在进行、峰值 2.73',
+  !!esum.current && esum.current.label === '2026' && esum.current.ongoing === true &&
+  esum.current.peakOni === 2.73,
+  esum.current && (esum.current.label + ' ' + esum.current.peakOni));
+ok('最近结束的是 2023-24（2024-04 结束，强）',
+  !!esum.lastEnded && esum.lastEnded.label === '2023-24' &&
+  esum.lastEnded.end === '2024-04' && esum.lastEnded.intensity === '强',
+  esum.lastEnded && (esum.lastEnded.label + ' ' + esum.lastEnded.end));
+ok('最强事件是 2026 超强', !!esum.strongest && esum.strongest.label === '2026' &&
+  esum.strongest.intensity === '超强');
+
+ok('月度 ONI 从 1982-01 起', eventsData.months[0] === '1982-01', eventsData.months[0]);
+let gaps = 0;
+for (let i = 1; i < eventsData.months.length; i++) {
+  const a = eventsData.months[i - 1].split('-').map(Number);
+  const b = eventsData.months[i].split('-').map(Number);
+  if (b[0] * 12 + b[1] - (a[0] * 12 + a[1]) !== 1) gaps++;
+}
+ok('月度 ONI 序列逐月连续', gaps === 0, gaps + ' 处断月');
+
+// 产物 vs 原始文件重算：抓「数据被手改 / 生成器与校验器算法分叉」
+const weeklyForEv = (await import(mpUrl + 'data/weekly.js')).default;
+const rebuilt = buildEventsData(root, weeklyForEv);
+ok('从 data/raw/oni.ascii.txt 重算的月度 ONI 与产物逐月一致',
+  !!rebuilt.available && rebuilt.months.length === eventsData.months.length &&
+  rebuilt.oni.every((v, i) => v === eventsData.oni[i]));
+ok('重算的事件列表与产物逐条一致',
+  JSON.stringify(rebuilt.events) === JSON.stringify(eventsData.events));
+
+const align = eventsData.align || { series: [] };
+ok('对齐对比有 4 条序列', align.series.length === 4, align.series.length + ' 条');
+ok('序列名与工作台一致',
+  align.series.map((s) => s.name).join(',') === '1997-98,2015-16,2023-24,2026-27',
+  align.series.map((s) => s.name).join(','));
+ok('每条序列横坐标都在 0–23 个月内',
+  align.series.every((s) => s.data.every((p) => p[0] >= 0 && p[0] < 24)));
+ok('2026-27 只画到数据末（+5 月）',
+  align.series[3] && align.series[3].data.length === 6 && align.series[3].data[5][0] === 5,
+  align.series[3] && align.series[3].data.length);
+let dev = 0;
+align.series.forEach((s, i) => {
+  const r = rebuilt.align.series[i];
+  if (!r || r.data.length !== s.data.length) { dev = Infinity; return; }
+  s.data.forEach((p, j) => { dev = Math.max(dev, Math.abs(p[1] - r.data[j][1])); });
+});
+ok('对齐曲线与原文件重算一致（≤0.02 °C）', dev <= 0.02, 'max|Δ|=' + dev);
+
+// 真跑一遍绘制：桩 ctx 不会画图，但能数清画了多少笔画、文字落在哪
+const evCtx = makeCtxStub();
+evchart.drawEnsoEvents(evCtx, 340, 220, eventsData, theme);
+ok('事件图逐月画出 ONI 折线', evCtx.calls.lineTo >= eventsData.months.length,
+  'lineTo=' + evCtx.calls.lineTo);
+ok('事件图有 4 个超强事件标注',
+  ['1982-83', '1997-98', '2014-16', '2026'].every((t) => evCtx.texts.some((x) => x[0].indexOf(t) === 0)),
+  evCtx.texts.map((x) => x[0]).join('|'));
+ok('事件图纵轴是整数刻度（-2…3）',
+  ['-2', '-1', '0', '1', '2', '3'].every((t) => evCtx.texts.some((x) => x[0] === t)),
+  evCtx.texts.map((x) => x[0]).join('|'));
+ok('事件窗口按「0 → ONI」面积填充（每个事件一段）',
+  evCtx.calls.fill >= Math.round(eventsData.events.length * 0.85),
+  'fill=' + evCtx.calls.fill + ' / ' + eventsData.events.length + ' 次事件');
+ok('事件不用整列竖条（45 年 28 次会糊成条形码）',
+  evCtx.calls.fillRect <= 6, 'fillRect=' + evCtx.calls.fillRect);
+
+const alCtx = makeCtxStub();
+evchart.drawAlign(alCtx, 340, 220, align, theme, 'light');
+ok('对齐图画出 4 条曲线', alCtx.calls.stroke >= 4 + 8, 'stroke=' + alCtx.calls.stroke);
+ok('对齐图横轴从「7月」到「+21」',
+  alCtx.texts.some((x) => x[0] === '7月') && alCtx.texts.some((x) => x[0] === '+21'));
+ok('对齐图图例四个事件名齐全',
+  ['1997-98', '2015-16', '2023-24', '2026-27'].every((t) => alCtx.texts.some((x) => x[0] === t)));
+
+const outside = [].concat(evCtx.texts, alCtx.texts)
+  .filter(([, x, y]) => x < 0 || x > 340 || y < 0 || y > 220);
+ok('画布文字都在画布范围内', outside.length === 0, JSON.stringify(outside.slice(0, 3)));
+
+ok('对齐曲线浅/深两套皮颜色不同',
+  JSON.stringify(evchart.alignColors('light')) !== JSON.stringify(evchart.alignColors('dark')));
+
+ok('13 月滑动均值序列与重算一致', JSON.stringify(rebuilt.oni13) === JSON.stringify(eventsData.oni13),
+  'len ' + (eventsData.oni13 || []).length);
+
+// 2014-16 vs 2015-16 这条：事件段起点和对齐年不是一回事，图注必须能互相对照
+const shifted = (align.series || []).filter((s) => s.onsetShift > 0);
+ok('对齐系列带齐「事件段起点 / 对齐年偏移 / 峰值格」',
+  (align.series || []).every((s) => typeof s.onsetShift === 'number' && typeof s.peakBin === 'number' &&
+    'eventStart' in s));
+ok('只有 2015-16 那条的对齐年与事件段起点差一年（12 个月），峰值在 +4 格',
+  shifted.length === 1 && shifted[0].name === '2015-16' && shifted[0].onsetShift === 12 &&
+  shifted[0].eventStart === '2014-10' && shifted[0].peakBin === 4,
+  shifted.map((s) => s.name + ' shift=' + s.onsetShift + ' peakBin=' + s.peakBin).join(','));
+ok('两条图注的数字都从 events.js 取，没有写死 2014-10 / 12 个月',
+  /crossEv\.months/.test(rdIdxJs) && /crossSeries\.onsetShift/.test(rdIdxJs) &&
+  /peakBin \+ crossSeries\.onsetShift/.test(rdIdxJs) && !/2014-10/.test(rdIdxCode));
+ok('对齐图注点明「按峰值所在 ENSO 年对齐、不按事件段起点」',
+  /峰值所在 ENSO 年/.test(rdIdxJs) && /不按事件段起点/.test(rdIdxJs));
+// 事件段起点（2014-10）≠ 这段所在的 ENSO 年起点（2014-07）：写成「按事件段起点（2014-07）」
+// 会让人以为事件 7 月就开始了。这里把两者必须分开说住。
+ok('对齐图注把「事件段起点」与「所在 ENSO 年起点」分开说，不混成一句',
+  /事件段是/.test(rdIdxJs) && /不是 7 月/.test(rdIdxJs) && /所在的 ENSO 年从/.test(rdIdxJs) &&
+  !/事件段起点（/.test(rdIdxCode),
+  '旧措辞「事件段起点（2014-07）」仍在');
+ok('事件图注点明「事件段按 ONI 连续越阈划分」并落到具体那个事件',
+  /连续 ≥5 个月越过/.test(rdIdxJs) && /crossEv\.start/.test(rdIdxJs));
+
+// 刻度字必须显式设 ctx.font：不设就永远是 canvas 默认的 10px，
+// 而 fontOf(w) 在 1040 宽屏是 13px —— 布局按 13px 留白、字还是 10px，宽屏上会明显别扭。
+const wideCtx = makeCtxStub();
+evchart.drawEnsoEvents(wideCtx, 1040, 300, eventsData, theme);
+ok('宽屏下刻度字跟着放大（不是 10px 默认值）',
+  wideCtx.texts.length > 0 && wideCtx.texts.every((t) => !/^10px/.test(t[3])),
+  wideCtx.texts.filter((t) => /^10px/.test(t[3])).map((t) => t[0]).join('|'));
+ok('宽屏下刻度字就是 fontOf(1040) 那一档',
+  wideCtx.texts.some((t) => t[0] === '2' && t[3] === Math.round(evchart.fontOf(1040)) + 'px sans-serif'),
+  wideCtx.texts.filter((t) => t[0] === '2').map((t) => t[3]).join('|'));
+
+// 真机宽度不止 390：331（iPhone SE）/ 345 / 375 / 1040（折叠屏展开两栏）都要不越界
+let badWidth = '';
+for (const w of [331, 345, 375, 1040]) {
+  const c = makeCtxStub();
+  evchart.drawEnsoEvents(c, w, 260, eventsData, theme);
+  evchart.drawAlign(c, w, 220, align, theme, 'light');
+  const out = c.texts.filter((t) => t[1] < 0 || t[1] > w || t[2] < 0 || t[2] > 260);
+  if (out.length) badWidth += w + ':' + out.map((t) => t[0]).join(',') + ' ';
+}
+ok('331/345/375/1040 四种宽度下画布文字都不越界', badWidth === '', badWidth);
+
+// 对齐图纵轴跟着数据走：2026-27 已经到 3.5，写死 4.5 时再涨 1 °C 就会顶出绘图区
+const overCtx = makeCtxStub();
+const overAlign = JSON.parse(JSON.stringify(align));
+overAlign.series[overAlign.series.length - 1].data.push([6, 5.4]);
+evchart.drawAlign(overCtx, 340, 220, overAlign, theme, 'light');
+ok('对齐曲线超过 4.5 时纵轴自动放大、不越界',
+  overCtx.texts.every((t) => t[2] >= 0 && t[2] <= 220) &&
+  overCtx.texts.some((t) => t[0] === '5'),
+  overCtx.texts.map((t) => t[0]).join('|'));
+
+ok('events.js 标注「请勿手改」',
+  /请勿手改/.test(readFileSync(join(mp, 'data/events.js'), 'utf8')));
+
+ok('概览页 require 了 events.js 与 evchart.js',
+  /data\/events\.js/.test(rdIdxJs) && /utils\/evchart\.js/.test(rdIdxJs));
+ok('首帧 / 窗口变化 / 切皮肤都会重绘两图',
+  (rdIdxJs.match(/drawEventCharts/g) || []).length >= 4,
+  (rdIdxJs.match(/drawEventCharts/g) || []).length + ' 处');
+ok('数据不可用时两块整段隐藏（不画空图）',
+  (rdIdxWxml.match(/wx:if="\{\{evAvail\}\}"/g) || []).length === 2);
+ok('事件图高度在宽屏封顶',
+  /\.evchart\s*\{[^}]*height:\s*min\(\s*\d+rpx\s*,\s*\d+px\s*\)/.test(
+    readFileSync(join(mp, 'pages/index/index.wxss'), 'utf8')));
+
 // ═══════════════════════════════════════════ 汇总
 
 console.log('\n' + '─'.repeat(56));
@@ -723,3 +898,4 @@ if (fail === 0) {
   for (const f of failures) console.log('  ✗ ' + f);
   process.exit(1);
 }
+

@@ -10,10 +10,10 @@ const outDir = path.join(root, 'data', 'processed');
 fs.mkdirSync(rawDir, { recursive: true });
 fs.mkdirSync(outDir, { recursive: true });
 
-const cacheFile = path.join(rawDir, 'ne_110m_land.geojson');
+const cacheFile = path.join(rawDir, 'ne_50m_land.geojson');
 const urls = [
-  'https://cdn.jsdelivr.net/gh/nvkelso/natural-earth-vector@master/geojson/ne_110m_land.geojson',
-  'https://unpkg.com/world-atlas@2/land-110m.json'
+  'https://cdn.jsdelivr.net/gh/nvkelso/natural-earth-vector@master/geojson/ne_50m_land.geojson',
+  'https://raw.githubusercontent.com/nvkelso/natural-earth-vector/master/geojson/ne_50m_land.geojson'
 ];
 
 let geojson;
@@ -62,20 +62,28 @@ function simplify(pts, eps) {
   return [...simplify(pts.slice(0, idx + 1), eps).slice(0, -1), ...simplify(pts.slice(idx), eps)];
 }
 
-const EPS = 0.28;       // 简化容差（度）
-const MIN_AREA = 6;     // 小于该面积（平方度）的岛直接丢掉
-const ROUND = 0.1;      // 坐标保留精度
+// 110m 那套参数（EPS=0.28 / MIN_AREA=6）在手机上看海岸线是缺口的：
+// 6 平方度以下的小岛全丢（台湾约 6、海南 3.4、琉球、夏威夷、加勒比），
+// 里海/五大湖这类内环也没挖洞。换 50m 后按下面的参数重取，
+// 体积与细节的权衡见 scripts/.basemap-notes.md。
+const EPS = 0.12;          // 简化容差（度）：50m 数据下 0.12 能留住海峡与小岛轮廓
+const MIN_AREA = 0.35;     // 外环最小面积（平方度）：留台湾(≈6)/海南(≈3.4)/琉球(≈0.5)
+const MIN_HOLE = 1.2;      // 内环（湖）最小面积：太小的不挖，避免噪点
+const ROUND = 0.1;         // 坐标保留精度
 
 const rings = [];
 const collect = (geom) => {
   const polys = geom.type === 'Polygon' ? [geom.coordinates]
     : geom.type === 'MultiPolygon' ? geom.coordinates : [];
   for (const poly of polys) {
-    // 外环 = 第 0 个；简单起见只画外环（110m 数据基本没有内湖）
-    const ring = poly[0];
-    if (!ring || ring.length < 4) continue;
-    if (Math.abs(shoelace(ring)) < MIN_AREA) continue;
-    rings.push(ring);
+    for (let r = 0; r < poly.length; r++) {
+      const ring = poly[r];
+      if (!ring || ring.length < 4) continue;
+      // 第 0 个是外环，其余是内环（湖）。Natural Earth 的内外环方向相反，
+      // canvas 的 nonzero 填充规则会自动把内环挖成洞。
+      if (Math.abs(shoelace(ring)) < (r === 0 ? MIN_AREA : MIN_HOLE)) continue;
+      rings.push(ring);
+    }
   }
 };
 for (const f of geojson.features ?? []) if (f.geometry) collect(f.geometry);

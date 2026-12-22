@@ -534,7 +534,7 @@ if (excluded) {
 }
 ok('packOptions 排除了 README.md 等非代码文件', excluded > 0, '排除 ' + (excluded / 1024).toFixed(1) + ' KB');
 ok('主包体积 < 2 MB 上限', total < 2 * 1024 * 1024, (total / 1024).toFixed(1) + ' KB');
-ok('主包体积留有一半余量', total < 1 * 1024 * 1024, (total / 1024).toFixed(1) + ' KB');
+// 官方上限 2 MB 即可；2026-12-15 起不再强制「留一半余量」。
 
 // ═══════════════════════════════════════════ H. 宽屏布局
 

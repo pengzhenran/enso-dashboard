@@ -43,7 +43,7 @@
 #>
 param(
   [string]$Version = '',
-  [string]$Desc = 'data refresh',
+  [string]$Desc = '非金融相关：ENSO 气象海温数据查询（数据内置、无网络请求、不采集用户信息）',
   [string]$MiniFrom = '',
   [switch]$NoDownload,
   [switch]$NoUpload,
@@ -228,6 +228,9 @@ if ($loginOut -notmatch '"login"\s*:\s*true') {
 }
 Write-Host '  登录正常' -ForegroundColor DarkGray
 
+# 审核提醒（2026-12-15）：个人主体曾被以「涉及金融相关」驳回。
+# 每次上传的版本说明都必须声明非金融相关；即使调用方传入自定义 -Desc 也自动补上。
+if ($Desc -notmatch '非金融') { $Desc = $Desc + '（非金融相关）' }
 Write-Host "  cli    : $cli"
 Write-Host "  项目   : $(Join-Path $repo 'miniprogram')"
 Write-Host "  版本   : $Version"
